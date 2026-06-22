@@ -26,45 +26,17 @@ public class LoveRecordServiceImpl implements LoveRecordService {
             "weighted_rating"
     };
 
-    private static final int[] LEFT = {
-            1, 2, 3, 4, -1, 6, -1, -1, 9, 10, -1, -1, 13, -1, -1, 16, 17, 18, -1,
-            -1, -1, 22, -1, 24, -1, -1, 27, 28, 29, 30, -1, -1, 33, -1, -1, 36,
-            37, -1, -1, 40, -1, -1, 43, 44, 45, -1, -1, 48, -1, -1, 51, 52, -1,
-            -1, 55, -1, -1
+    private static final double LOGISTIC_INTERCEPT = -10.459892243589;
+
+    private static final double[] LOGISTIC_COEFFICIENTS = {
+            -0.058462, -0.078399, 0.283882, 0.006174, 0.104946, 0.242043,
+            -0.107502, 0.187854, 0.007572, 0.006257, 0.023707, 0.014611,
+            -0.009157, 0.006814, 0.1599, 0.490251, 0.165507, -0.139534
     };
 
-    private static final int[] RIGHT = {
-            26, 15, 8, 5, -1, 7, -1, -1, 12, 11, -1, -1, 14, -1, -1, 21, 20,
-            19, -1, -1, -1, 23, -1, 25, -1, -1, 42, 35, 32, 31, -1, -1, 34,
-            -1, -1, 39, 38, -1, -1, 41, -1, -1, 50, 47, 46, -1, -1, 49, -1,
-            -1, 54, 53, -1, -1, 56, -1, -1
-    };
-
-    private static final int[] FEATURE = {
-            15, 17, 15, 7, -2, 17, -2, -2, 7, 0, -2, -2, 16, -2, -2, 15, 10,
-            0, -2, -2, -2, 16, -2, 10, -2, -2, 17, 2, 5, 16, -2, -2, 9, -2,
-            -2, 14, 14, -2, -2, 10, -2, -2, 15, 5, 16, -2, -2, 10, -2, -2,
-            2, 7, -2, -2, 16, -2, -2
-    };
-
-    private static final double[] THRESHOLD = {
-            6.25, 6.896855, 4.75, 5.5, -2.0, 6.163308, -2.0, -2.0, 4.5, 2.5,
-            -2.0, -2.0, 5.5, -2.0, -2.0, 5.25, 27.135, 2.5, -2.0, -2.0, -2.0,
-            4.5, -2.0, 20.205, -2.0, -2.0, 6.630168, 5.5, 5.5, 4.5, -2.0,
-            -2.0, 17.35, -2.0, -2.0, 0.155, -0.055, -2.0, -2.0, 19.72, -2.0,
-            -2.0, 7.25, 7.5, 6.75, -2.0, -2.0, 18.275, -2.0, -2.0, 6.25,
-            6.5, -2.0, -2.0, 5.75, -2.0, -2.0
-    };
-
-    private static final double[] PROBABILITY = {
-            0.5, 0.26236, 0.149224, 0.037827, 0.0, 0.105499, 0.048267, 0.149949,
-            0.192929, 0.08972, 0.020444, 0.135705, 0.251974, 0.19805, 0.356511,
-            0.395059, 0.237179, 0.170833, 0.24357, 0.115599, 0.506195, 0.537558,
-            0.398748, 0.572873, 0.520479, 0.676872, 0.671959, 0.406838, 0.295221,
-            0.186305, 0.0, 0.229776, 0.437225, 0.571662, 0.284935, 0.550813,
-            0.399083, 0.487418, 0.287452, 0.641799, 0.514496, 0.695324, 0.775263,
-            0.679343, 0.570646, 0.49616, 0.68489, 0.751909, 0.606841, 0.795557,
-            0.835296, 0.695995, 0.576593, 0.791, 0.873119, 0.799698, 0.893991
+    private static final double[] MODEL_BASELINE = {
+            3.0, 0.0, 6.0, 7.0, 7.0, 7.0, 7.0, 6.0, 20.0, 18.18, 20.0, 18.0,
+            10.0, 10.26, 0.21, 6.0, 5.0, 6.7
     };
 
     @Autowired
@@ -175,20 +147,15 @@ public class LoveRecordServiceImpl implements LoveRecordService {
 
     private Prediction predict(Map<String, Object> input) {
         double[] x = toModelFeatures(input);
-        int node = 0;
-        List<String> pathRules = new ArrayList<>();
-        while (FEATURE[node] != -2) {
-            int featureIndex = FEATURE[node];
-            boolean goLeft = x[featureIndex] <= THRESHOLD[node];
-            if (pathRules.size() < 3) {
-                pathRules.add(describeRule(MODEL_FEATURES[featureIndex], x[featureIndex], THRESHOLD[node], goLeft));
-            }
-            node = goLeft ? LEFT[node] : RIGHT[node];
+        double score = LOGISTIC_INTERCEPT;
+        for (int i = 0; i < LOGISTIC_COEFFICIENTS.length; i++) {
+            score += LOGISTIC_COEFFICIENTS[i] * x[i];
         }
 
-        int percent = (int) Math.round(PROBABILITY[node] * 100);
+        double probability = sigmoid(score);
+        int percent = (int) Math.round(probability * 100);
         percent = Math.max(1, Math.min(99, percent));
-        return new Prediction(percent, buildReason(percent, x, pathRules));
+        return new Prediction(percent, buildReason(percent, x, buildModelSignals(x)));
     }
 
     private double[] toModelFeatures(Map<String, Object> input) {
@@ -251,10 +218,41 @@ public class LoveRecordServiceImpl implements LoveRecordService {
         return Math.max(min, Math.min(max, value));
     }
 
-    private String describeRule(String feature, double value, double threshold, boolean goLeft) {
-        String direction = goLeft ? "偏保守" : "偏积极";
-        return String.format("模型查看「%s」：你的数值是 %.1f，历史样本里的分界线是 %.1f，所以进入%s分支",
-                featureLabel(feature), value, threshold, direction);
+    private double sigmoid(double value) {
+        if (value >= 0) {
+            double z = Math.exp(-value);
+            return 1.0 / (1.0 + z);
+        }
+        double z = Math.exp(value);
+        return z / (1.0 + z);
+    }
+
+    private List<String> buildModelSignals(double[] x) {
+        List<String> signals = new ArrayList<>();
+        addSignal(signals, "guess_prob_liked", x, 16);
+        addSignal(signals, "funny_o", x, 5);
+        addSignal(signals, "attractive_o", x, 2);
+        addSignal(signals, "shared_interests_o", x, 7);
+        addSignal(signals, "interests_correlate", x, 14);
+        addSignal(signals, "like", x, 15);
+        addSignal(signals, "age_gap", x, 0);
+        return signals;
+    }
+
+    private void addSignal(List<String> signals, String feature, double[] x, int index) {
+        double value = x[index];
+        double baseline = MODEL_BASELINE[index];
+        double contribution = (value - baseline) * LOGISTIC_COEFFICIENTS[index];
+        if (Math.abs(contribution) < 0.05) {
+            signals.add(String.format("「%s」当前为 %.2f，接近训练样本的典型水平 %.2f，对本次结果影响不大",
+                    featureLabel(feature), value, baseline));
+        } else if (contribution > 0) {
+            signals.add(String.format("「%s」当前为 %.2f，相比典型水平 %.2f 更有利，因此拉高了本次概率",
+                    featureLabel(feature), value, baseline));
+        } else {
+            signals.add(String.format("「%s」当前为 %.2f，相比典型水平 %.2f 更保守，因此拉低了本次概率",
+                    featureLabel(feature), value, baseline));
+        }
     }
 
     private String buildReason(int percent, double[] features, List<String> pathRules) {
@@ -268,14 +266,13 @@ public class LoveRecordServiceImpl implements LoveRecordService {
         }
         List<String> factors = buildFactorReasons(features);
         StringBuilder reason = new StringBuilder(advice);
-        reason.append("\n\n先说明：这些输入不是分别投票后简单相加。模型会先把年龄、评分、偏好权重、共同兴趣和反馈信号整理成一组画像，再沿着历史数据学到的判断路线，一步步缩小到相似人群，最后取这类人群在 Speed Dating 数据集中的真实匹配比例作为概率。");
+        reason.append("\n\n系统会根据你的输入生成模型特征，并参考 Speed Dating 数据集中相似互动记录的匹配情况，估计继续发展的可能性。");
         if (!factors.isEmpty()) {
-            reason.append("\n\n你的输入如何参与计算：\n").append(numberedLines(factors));
+            reason.append("\n\n输入摘要：\n").append(numberedLines(factors));
         }
         if (!pathRules.isEmpty()) {
-            reason.append("\n\n这一次模型实际走过的判断路线：\n").append(numberedLines(pathRules));
-            reason.append("\n\n怎样理解这条路线：上面出现的几个指标，是模型在当前这组输入下认为最能继续区分结果的几个问题；没有出现在路线里的指标并不是没用，它们已经参与了综合评分、画像描述，或者会在其他输入组合的分支中发挥作用。");
-            reason.append("\n\n分界线说明：6.3、6.9、4.8 这类数字不是人工规定的及格线，而是模型从历史速配样本中自动学到的分界点。比如分界线 6.3 的意思是，历史数据里在这个数值两侧的人群，后续匹配结果出现了比较明显的差异。");
+            reason.append("\n\n主要影响信号：\n").append(numberedLines(pathRules));
+            reason.append("\n\n结果说明：该概率基于公开速配实验数据估计，只适合作为课程项目中的参考结果，不代表真实关系中的确定结论。");
         }
         return reason.toString();
     }
@@ -312,7 +309,7 @@ public class LoveRecordServiceImpl implements LoveRecordService {
         double guessProbLiked = x[16];
         double weightedRating = x[17];
 
-        factors.add(String.format("综合评分 %.1f：它不是单独填写的一项，而是把吸引力 %.1f、真诚度 %.1f、聪明程度 %.1f、幽默感 %.1f、上进心 %.1f、共同兴趣 %.1f 按你设置的重视程度加权算出来的，所以六个评分和六个权重都已经参与计算",
+        factors.add(String.format("综合评分 %.1f：由吸引力 %.1f、真诚度 %.1f、聪明程度 %.1f、幽默感 %.1f、上进心 %.1f、共同兴趣 %.1f 按偏好权重加权得到，六个评分和六个权重都会参与计算",
                 weightedRating, attractive, sincere, intelligence, funny, ambition, sharedInterests));
         factors.add(String.format("综合评价：%s", 
                 level(weightedRating, 7.0, 5.5, "整体吸引力较强", "整体评价中等", "整体评价偏保守")));
@@ -333,7 +330,7 @@ public class LoveRecordServiceImpl implements LoveRecordService {
             factors.add("文化背景相近，沟通成本可能更低");
         }
         if (like >= 7.0) {
-            factors.add(String.format("你对对方的整体喜欢程度为 %.1f，主观意愿较强", like));
+            factors.add(String.format("互动氛围/整体相处感觉为 %.1f，当前互动体验较积极", like));
         }
         if (attractive >= 7.0 && funny >= 7.0) {
             factors.add("吸引力和幽默感评分都较高，初始好感基础较好");
@@ -391,7 +388,7 @@ public class LoveRecordServiceImpl implements LoveRecordService {
             return "兴趣相似性";
         }
         if ("like".equals(feature)) {
-            return "你对对方的喜欢程度";
+            return "互动氛围/整体相处感觉";
         }
         if ("guess_prob_liked".equals(feature)) {
             return "你判断对方喜欢你的可能性";

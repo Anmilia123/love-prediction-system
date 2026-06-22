@@ -147,13 +147,38 @@
         .result-area {
             min-height: 88px;
             padding: 18px;
-            border: 1px solid #f0c3d1;
+            border: 1px solid #e7ccd4;
             border-radius: 8px;
-            background: #fff6f9;
-            color: #7b2f4c;
+            background: #fffafa;
+            color: #282828;
             line-height: 1.7;
-            font-weight: 600;
+            font-weight: 500;
             white-space: pre-line;
+        }
+
+        .result-area .score {
+            color: #b4234c;
+            font-weight: 800;
+        }
+
+        .result-area .metric {
+            color: #2563eb;
+            font-weight: 800;
+        }
+
+        .result-area .highlight {
+            color: #b4234c;
+            font-weight: 800;
+        }
+
+        .result-area .section-title {
+            color: #8f2d4c;
+            font-weight: 800;
+        }
+
+        .result-area .note {
+            color: #282828;
+            font-weight: 650;
         }
 
         footer {
@@ -183,7 +208,7 @@
     <div class="panel">
         <header>
             <h1>恋爱成功概率预测</h1>
-            <p class="sub">基于 Speed Dating 数据集训练的浅层决策树模型，会结合基础信息、双方评分、偏好权重和兴趣相似度给出预测结果。</p>
+            <p class="sub">基于 Speed Dating 数据集训练的逻辑回归模型，会结合基础信息、互动评分、偏好权重和兴趣相似度给出预测结果。</p>
             <div class="popular-area" id="popularArea">正在加载热门查询对象...</div>
         </header>
 
@@ -233,7 +258,7 @@
                     <label>幽默感<div class="range-row"><input type="range" id="funny" min="1" max="10" value="7"><span class="range-value" data-for="funny">7</span></div></label>
                     <label>上进心<div class="range-row"><input type="range" id="ambition" min="1" max="10" value="7"><span class="range-value" data-for="ambition">7</span></div></label>
                     <label>共同兴趣<div class="range-row"><input type="range" id="sharedInterests" min="1" max="10" value="6"><span class="range-value" data-for="sharedInterests">6</span></div></label>
-                    <label>整体喜欢程度<div class="range-row"><input type="range" id="like" min="1" max="10" value="6"><span class="range-value" data-for="like">6</span></div></label>
+                    <label>互动氛围/整体相处感觉<div class="range-row"><input type="range" id="like" min="1" max="10" value="6"><span class="range-value" data-for="like">6</span></div></label>
                     <label>兴趣相似性<div class="range-row"><input type="range" id="interestsCorrelate" min="-1" max="1" step="0.01" value="0.21"><span class="range-value" data-for="interestsCorrelate">0.21</span></div></label>
                 </div>
             </section>
@@ -302,12 +327,35 @@
                 throw new Error('request failed');
             }
             const data = await response.json();
-            resultDiv.textContent = data.result;
+            resultDiv.innerHTML = formatResult(data.result);
         } catch (error) {
             console.error('请求失败:', error);
             resultDiv.textContent = '网络有点小波动，请稍后再试。';
         }
     });
+
+    function escapeHtml(text) {
+        return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function formatResult(text) {
+        let html = escapeHtml(text);
+        html = html.replace(/(\d+%)/g, '<span class="score">$1</span>');
+        html = html.replace(/(匹配成功|信号很积极|有机会|把握偏低|拉高了本次概率|拉低了本次概率|影响不大)/g, '<span class="highlight">$1</span>');
+        html = html.replace(/^(输入摘要：|主要影响信号：|结果说明：)$/gm, '<span class="section-title">$1</span>');
+        html = html.replace(/(该概率基于公开速配实验数据估计，只适合作为课程项目中的参考结果，不代表真实关系中的确定结论。)/g, '<span class="note">$1</span>');
+        html = html.replace(/(综合评分\s*)(\d+(?:\.\d+)?)/g, '$1<span class="metric">$2</span>');
+        html = html.replace(/(互动氛围\/整体相处感觉为\s*)(\d+(?:\.\d+)?)/g, '$1<span class="metric">$2</span>');
+        html = html.replace(/(你判断对方喜欢你的可能性为\s*)(\d+(?:\.\d+)?)/g, '$1<span class="metric">$2</span>');
+        html = html.replace(/(当前为\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="metric">$2</span>');
+        html = html.replace(/(典型水平\s*)(-?\d+(?:\.\d+)?)/g, '$1<span class="metric">$2</span>');
+        return html;
+    }
 
     async function loadPopular() {
         try {
